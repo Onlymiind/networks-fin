@@ -1,0 +1,46 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: notes-db
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.6
+  enableSuperuserAccess: false
+  startDelay: 300
+  stopDelay: 30
+  switchoverDelay: 30
+  failoverDelay: 0
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+    parameters:
+      max_connections: "100"
+      shared_buffers: 128MB
+  bootstrap:
+    initdb:
+      database: notes
+      owner: notes
+      postInitApplicationSQL:
+        - "CREATE TABLE notes (id uuid PRIMARY KEY, body text NOT NULL CHECK (length(body) BETWEEN 1 AND 500), created_at timestamptz NOT NULL DEFAULT now())"
+        - "ALTER TABLE notes OWNER TO notes"
+  storage:
+    size: 4Gi
+    storageClass: notes-local
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+  monitoring:
+    enablePodMonitor: true

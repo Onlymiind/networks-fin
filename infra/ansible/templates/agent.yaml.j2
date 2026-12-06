@@ -1,0 +1,6 @@
+node-name: {{ inventory_hostname }}
+node-ip: {{ ansible_host }}
+token-file: /etc/rancher/k3s/token
+server: https://{{ control_address }}:6443
+node-label:
+  - lab/role=worker

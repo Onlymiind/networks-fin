@@ -1,0 +1,9 @@
+replicaCount: 1
+nodeSelector:
+  lab/role: control
+tolerations:
+- key: node-role.kubernetes.io/control-plane
+  operator: Exists
+  effect: NoSchedule
+monitoring:
+  podMonitorEnabled: false

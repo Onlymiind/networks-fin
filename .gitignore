@@ -1,0 +1,16 @@
+.local/
+.tools/
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.env
+*.pem
+*.key
+kubeconfig*
+artifacts/
+infra/tofu/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars

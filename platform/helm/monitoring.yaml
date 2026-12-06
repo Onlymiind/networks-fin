@@ -1,0 +1,88 @@
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+defaultRules:
+  create: false
+grafana:
+  enabled: true
+  grafana.ini:
+    unified_alerting:
+      enabled: false
+  resources:
+    requests:
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  defaultDashboardsEnabled: false
+  sidecar:
+    dashboards:
+      enabled: false
+    datasources:
+      enabled: false
+  dashboardProviders:
+    lab.yaml:
+      apiVersion: 1
+      providers:
+        - name: lab
+          type: file
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/lab
+  dashboardsConfigMaps:
+    lab: notes-dashboard
+  datasources:
+    prometheus.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          uid: prometheus
+          type: prometheus
+          access: proxy
+          url: http://monitoring-kube-prometheus-prometheus.monitoring:9090
+          isDefault: true
+  nodeSelector:
+    lab/role: control
+  tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+prometheusOperator:
+  nodeSelector:
+    lab/role: control
+  tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    scrapeInterval: 30s
+    evaluationInterval: 15s
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 200m
+        memory: 256Mi
+      limits:
+        memory: 512Mi
+    nodeSelector:
+      lab/role: control
+    tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+alertmanager:
+  enabled: false
+kube-state-metrics:
+  nodeSelector:
+    lab/role: control
+  tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule

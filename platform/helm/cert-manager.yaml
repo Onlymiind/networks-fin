@@ -1,0 +1,22 @@
+crds:
+  enabled: true
+nodeSelector:
+  lab/role: control
+tolerations:
+- key: node-role.kubernetes.io/control-plane
+  operator: Exists
+  effect: NoSchedule
+webhook:
+  nodeSelector:
+    lab/role: control
+  tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+cainjector:
+  nodeSelector:
+    lab/role: control
+  tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule

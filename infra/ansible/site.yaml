@@ -1,0 +1,196 @@
+---
+- name: Prepare nodes
+  hosts: all
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Wait for cloud-init SSH access
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+    - name: Wait for cloud-init completion
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+    - name: Gather facts
+      ansible.builtin.setup:
+  tasks:
+    - name: Install OS packages
+      ansible.builtin.apt:
+        name: [curl, ca-certificates, jq, conntrack]
+        update_cache: true
+        cache_valid_time: 3600
+    - name: Disable active swap
+      ansible.builtin.command: swapoff -a
+      when: ansible_facts.swaptotal_mb | int > 0
+      changed_when: true
+    - name: Disable swap on boot
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: '^(?!#)(.*\s+swap\s+.*)$'
+        replace: '#\1'
+    - name: Persist kernel modules
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/kubernetes.conf
+        content: "overlay\nbr_netfilter\n"
+        mode: "0644"
+    - name: Load kernel modules
+      ansible.builtin.command: "modprobe {{ item }}"
+      loop: [overlay, br_netfilter]
+      changed_when: false
+    - name: Set networking sysctls
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-kubernetes.conf
+        content: |
+          net.ipv4.ip_forward = 1
+          net.bridge.bridge-nf-call-iptables = 1
+          net.bridge.bridge-nf-call-ip6tables = 1
+        mode: "0644"
+      register: sysctls
+    - name: Apply sysctls
+      ansible.builtin.command: sysctl --system
+      when: sysctls.changed
+      changed_when: true
+    - name: Create K3s directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: "0755"
+    - name: Prepare local PostgreSQL volume for the CNPG user
+      ansible.builtin.file:
+        path: /var/lib/notes-db
+        state: directory
+        owner: "26"
+        group: "26"
+        mode: "0700"
+    - name: Generate a local join token once
+      ansible.builtin.set_fact:
+        join_token: "{{ lookup('ansible.builtin.password', project_root + '/.local/k3s-token', length=64, chars=['ascii_letters', 'digits']) }}"
+      no_log: true
+    - name: Store join token
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/token
+        content: "{{ join_token }}"
+        mode: "0600"
+      no_log: true
+    - name: Download K3s installer
+      ansible.builtin.get_url:
+        url: https://get.k3s.io
+        dest: /usr/local/sbin/install-k3s.sh
+        mode: "0755"
+
+- name: Configure control plane and bootstrap CNI
+  hosts: control_plane
+  become: true
+  tasks:
+    - name: Render server configuration
+      ansible.builtin.template:
+        src: server.yaml.j2
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+      register: server_config
+    - name: Read installed version
+      ansible.builtin.command: k3s --version
+      register: installed_server
+      failed_when: false
+      changed_when: false
+    - name: Install pinned K3s server
+      ansible.builtin.command: /usr/local/sbin/install-k3s.sh server
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+      when: installed_server.rc != 0 or k3s_version not in installed_server.stdout
+      changed_when: true
+      timeout: 600
+    - name: Restart server after configuration change
+      ansible.builtin.systemd:
+        name: k3s
+        state: restarted
+      when: server_config.changed and installed_server.rc == 0
+    - name: Download Helm with verified checksum
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz"
+        checksum: "sha256:https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz.sha256sum"
+        dest: /tmp/helm.tar.gz
+        mode: "0644"
+    - name: Extract Helm
+      ansible.builtin.unarchive:
+        src: /tmp/helm.tar.gz
+        dest: /tmp
+        remote_src: true
+        creates: /tmp/linux-amd64/helm
+    - name: Install Helm
+      ansible.builtin.copy:
+        src: /tmp/linux-amd64/helm
+        dest: /usr/local/bin/helm
+        remote_src: true
+        mode: "0755"
+    - name: Wait for Kubernetes API
+      ansible.builtin.wait_for:
+        host: "{{ control_address }}"
+        port: 6443
+        timeout: 180
+    - name: Install resilient bootstrap DNS managed by Ansible
+      ansible.builtin.copy:
+        src: coredns.yaml
+        dest: /var/lib/rancher/k3s/server/manifests/lab-coredns.yaml
+        mode: "0644"
+    - name: Check whether Cilium is already installed
+      ansible.builtin.command: helm status cilium --namespace kube-system
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+      register: cilium_status
+      failed_when: false
+      changed_when: false
+    - name: Download pinned Cilium chart for initial bootstrap
+      ansible.builtin.get_url:
+        url: "https://helm.cilium.io/cilium-{{ cilium_version }}.tgz"
+        dest: /tmp/cilium.tgz
+        mode: "0644"
+      when: cilium_status.rc != 0
+    - name: Bootstrap CNI for cluster networking
+      ansible.builtin.command: >-
+        helm upgrade --install cilium /tmp/cilium.tgz --namespace kube-system
+        --set ipam.mode=kubernetes --set kubeProxyReplacement=false
+        --set operator.replicas=2 --set k8sServiceHost={{ control_address }} --set k8sServicePort=6443
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+      when: cilium_status.rc != 0
+      changed_when: true
+    - name: Read kubeconfig
+      ansible.builtin.slurp:
+        src: /etc/rancher/k3s/k3s.yaml
+      register: kubeconfig
+      no_log: true
+    - name: Save kubeconfig on the control workstation
+      ansible.builtin.copy:
+        content: "{{ kubeconfig.content | b64decode | replace('127.0.0.1', control_address) }}"
+        dest: "{{ project_root }}/.local/kubeconfig"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+- name: Join workers
+  hosts: workers
+  become: true
+  tasks:
+    - name: Render agent configuration
+      ansible.builtin.template:
+        src: agent.yaml.j2
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+      register: agent_config
+    - name: Read installed agent version
+      ansible.builtin.command: k3s --version
+      register: installed_agent
+      failed_when: false
+      changed_when: false
+    - name: Install pinned agent
+      ansible.builtin.command: /usr/local/sbin/install-k3s.sh agent
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+      when: installed_agent.rc != 0 or k3s_version not in installed_agent.stdout
+      changed_when: true
+    - name: Restart after agent configuration change
+      ansible.builtin.systemd:
+        name: k3s-agent
+        state: restarted
+      when: agent_config.changed and installed_agent.rc == 0

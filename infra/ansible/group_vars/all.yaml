@@ -1,0 +1,5 @@
+k3s_version: v1.34.11+k3s1
+cilium_version: 1.18.4
+helm_version: v3.19.2
+control_address: "{{ lab_nodes[groups['control_plane'][0]].ip }}"
+project_root: "{{ playbook_dir }}/../.."

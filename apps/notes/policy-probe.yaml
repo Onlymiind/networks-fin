@@ -1,0 +1,42 @@
+# This untrusted pod is installed through Git too; it has no application privileges.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policy-probe
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: policy-probe
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: policy-probe
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        lab/role: control
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: probe
+          image: python:3.13.9-slim
+          command: [python, -c, "import time; time.sleep(10**9)"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 24Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

@@ -1,0 +1,5 @@
+incus_remote = "local"
+incus_project = "networks-lab"
+ssh_public_key_path = "~/.ssh/networks-lab.pub"
+memory_mb = 1536
+control_memory_mb = 3072

@@ -1,0 +1,6 @@
+ipam:
+  mode: kubernetes
+kubeProxyReplacement: false
+k8sServicePort: 6443
+operator:
+  replicas: 2

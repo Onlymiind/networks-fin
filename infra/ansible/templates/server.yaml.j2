@@ -1,0 +1,16 @@
+node-name: {{ inventory_hostname }}
+node-ip: {{ ansible_host }}
+token-file: /etc/rancher/k3s/token
+tls-san:
+  - {{ control_address }}
+flannel-backend: none
+disable-network-policy: true
+disable:
+  - traefik
+  - metrics-server
+  - local-storage
+  - coredns
+node-taint:
+  - node-role.kubernetes.io/control-plane=true:NoSchedule
+node-label:
+  - lab/role=control

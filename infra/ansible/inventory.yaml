@@ -1,0 +1,14 @@
+all:
+  vars:
+    ansible_user: ubuntu
+  children:
+    control_plane:
+      hosts:
+        control:
+          ansible_host: "{{ lab_nodes.control.ip }}"
+    workers:
+      hosts:
+        worker1:
+          ansible_host: "{{ lab_nodes.worker1.ip }}"
+        worker2:
+          ansible_host: "{{ lab_nodes.worker2.ip }}"
