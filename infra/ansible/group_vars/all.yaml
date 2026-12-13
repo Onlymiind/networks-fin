@@ -1,4 +1,5 @@
 k3s_version: v1.34.11+k3s1
+k3s_amd64_sha256: c1991a83985375d318560ac10f2def2fa117995d94d0319d801f283ca074d1b0
 cilium_version: 1.18.4
 helm_version: v3.19.2
 control_address: "{{ lab_nodes[groups['control_plane'][0]].ip }}"

@@ -74,6 +74,12 @@ kubectl --kubeconfig .local/kubeconfig -n cert-manager get secret lab-root-ca \
 и результат проверки сохранности заметки. Чтобы сделать 99,5% обязательным
 порогом для эксперимента, выполните `python3 -m scripts.failover --require-availability`.
 
+### Запись демонстрации
+
+<video src="./demonstration.mp4" controls preload="metadata"></video>
+
+[Открыть видео (MP4)](./demonstration.mp4)
+
 ## Обновление и сопровождение
 
 - Приложение и манифесты обновляет `bash scripts/deploy.sh`. Для изменений

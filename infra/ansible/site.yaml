@@ -13,6 +13,25 @@
     - name: Gather facts
       ansible.builtin.setup:
   tasks:
+    - name: Create the K3s release cache on the host
+      ansible.builtin.file:
+        path: "{{ project_root }}/.local/k3s/{{ k3s_version }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      run_once: true
+      become: false
+    - name: Download and verify the pinned K3s binary once on the host
+      ansible.builtin.get_url:
+        url: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | urlencode }}/k3s"
+        checksum: "sha256:{{ k3s_amd64_sha256 }}"
+        dest: "{{ project_root }}/.local/k3s/{{ k3s_version }}/k3s"
+        mode: "0755"
+        timeout: 120
+      timeout: 1800
+      delegate_to: localhost
+      run_once: true
+      become: false
     - name: Install OS packages
       ansible.builtin.apt:
         name: [curl, ca-certificates, jq, conntrack]
@@ -76,6 +95,12 @@
         url: https://get.k3s.io
         dest: /usr/local/sbin/install-k3s.sh
         mode: "0755"
+    - name: Copy the verified K3s binary to each node
+      ansible.builtin.copy:
+        src: "{{ project_root }}/.local/k3s/{{ k3s_version }}/k3s"
+        dest: /usr/local/bin/k3s
+        mode: "0755"
+      register: k3s_binary
 
 - name: Configure control plane and bootstrap CNI
   hosts: control_plane
@@ -87,23 +112,26 @@
         dest: /etc/rancher/k3s/config.yaml
         mode: "0600"
       register: server_config
-    - name: Read installed version
-      ansible.builtin.command: k3s --version
-      register: installed_server
-      failed_when: false
-      changed_when: false
+    - name: Check for the K3s server unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/k3s.service
+      register: server_unit
     - name: Install pinned K3s server
       ansible.builtin.command: /usr/local/sbin/install-k3s.sh server
       environment:
         INSTALL_K3S_VERSION: "{{ k3s_version }}"
-      when: installed_server.rc != 0 or k3s_version not in installed_server.stdout
+        INSTALL_K3S_SKIP_DOWNLOAD: "true"
+        INSTALL_K3S_SKIP_START: "true"
+      when: k3s_binary.changed or not server_unit.stat.exists
       changed_when: true
-      timeout: 600
-    - name: Restart server after configuration change
+    - name: Enable and start the K3s server
       ansible.builtin.systemd:
         name: k3s
-        state: restarted
-      when: server_config.changed and installed_server.rc == 0
+        enabled: true
+        state: >-
+          {{ 'restarted' if server_unit.stat.exists and
+          (k3s_binary.changed or server_config.changed) else 'started' }}
+      timeout: 300
     - name: Download Helm with verified checksum
       ansible.builtin.get_url:
         url: "https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz"
@@ -178,19 +206,24 @@
         dest: /etc/rancher/k3s/config.yaml
         mode: "0600"
       register: agent_config
-    - name: Read installed agent version
-      ansible.builtin.command: k3s --version
-      register: installed_agent
-      failed_when: false
-      changed_when: false
+    - name: Check for the K3s agent unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/k3s-agent.service
+      register: agent_unit
     - name: Install pinned agent
       ansible.builtin.command: /usr/local/sbin/install-k3s.sh agent
       environment:
         INSTALL_K3S_VERSION: "{{ k3s_version }}"
-      when: installed_agent.rc != 0 or k3s_version not in installed_agent.stdout
+        INSTALL_K3S_SKIP_DOWNLOAD: "true"
+        INSTALL_K3S_SKIP_START: "true"
+      when: k3s_binary.changed or not agent_unit.stat.exists
       changed_when: true
-    - name: Restart after agent configuration change
+      timeout: 300
+    - name: Enable and start the K3s agent
       ansible.builtin.systemd:
         name: k3s-agent
-        state: restarted
-      when: agent_config.changed and installed_agent.rc == 0
+        enabled: true
+        state: >-
+          {{ 'restarted' if agent_unit.stat.exists and
+          (k3s_binary.changed or agent_config.changed) else 'started' }}
+      timeout: 300

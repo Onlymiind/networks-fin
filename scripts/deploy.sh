@@ -25,14 +25,12 @@ control_address=$(kubectl --request-timeout=15s get node control \
 [[ -n "$control_address" ]] || { echo 'The control node has no InternalIP' >&2; exit 1; }
 docker build --platform linux/amd64 -t notes:local -f app/Dockerfile .
 image_id=$(docker image inspect notes:local --format '{{.Id}}')
-docker save notes:local -o .local/notes-image.tar
 for node in control worker1 worker2; do
   instance="${INCUS_REMOTE:-local}:networks-$node"
-  incus --project "${INCUS_PROJECT:-networks-lab}" file push .local/notes-image.tar "$instance/tmp/notes-image.tar"
-  incus --project "${INCUS_PROJECT:-networks-lab}" exec "$instance" -- k3s ctr images import /tmp/notes-image.tar
-  incus --project "${INCUS_PROJECT:-networks-lab}" exec "$instance" -- rm -f /tmp/notes-image.tar
+  log "Importing the Notes image on $node"
+  docker save notes:local | incus --project "${INCUS_PROJECT:-networks-lab}" exec "$instance" \
+    --mode=non-interactive -- k3s ctr images import -
 done
-rm -f .local/notes-image.tar
 kubectl apply --server-side -k platform/base
 
 chart cilium kube-system https://helm.cilium.io/cilium-1.18.4.tgz --set-string "k8sServiceHost=$control_address"
