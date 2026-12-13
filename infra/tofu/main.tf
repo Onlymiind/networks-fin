@@ -126,3 +126,10 @@ output "nodes" {
 output "control_address" {
   value = incus_instance.node["control"].ipv4_address
 }
+
+output "incus_connection" {
+  value = {
+    remote  = var.incus_remote
+    project = var.incus_project
+  }
+}

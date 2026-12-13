@@ -79,6 +79,35 @@ def main():
         not deny.get("ingress") and not deny.get("egress"), "Default deny must allow no traffic"
     )
     require(bool(find("Ingress", "notes")["spec"]["tls"]), "HTTPS is required")
+    dns_peers = find("NetworkPolicy", "allow-dns")["spec"]["egress"][0]["to"]
+    require(
+        len(dns_peers) == 1
+        and dns_peers[0].get("namespaceSelector", {}).get("matchLabels")
+        == {"kubernetes.io/metadata.name": "kube-system"}
+        and dns_peers[0].get("podSelector", {}).get("matchLabels") == {"k8s-app": "kube-dns"},
+        "DNS policy must AND namespace and pod identity in one peer",
+    )
+    alerts = find("PrometheusRule", "notes-alerts")["spec"]["groups"][0]["rules"]
+    require(
+        {rule["alert"] for rule in alerts}
+        >= {"Watchdog", "NotesMetricsAbsent", "LabNodeNotReady", "NotesErrorBudgetBurn"},
+        "Required heartbeat, missing-target, worker and API alerts must exist",
+    )
+    require(
+        all(rule.get("annotations", {}).get("runbook_url") for rule in alerts),
+        "Alerts need runbooks",
+    )
+    monitoring = yaml.safe_load(
+        (ROOT / "platform/helm/monitoring.yaml").read_text(encoding="utf-8")
+    )
+    require(monitoring["alertmanager"]["enabled"], "Alertmanager must receive alerts")
+    require(
+        monitoring["prometheus"]["prometheusSpec"]["ruleSelectorNilUsesHelmValues"] is False,
+        "Prometheus must select application alert rules",
+    )
+    (output / "notes-rules.yaml").write_text(
+        yaml.safe_dump(find("PrometheusRule", "notes-alerts")["spec"]), encoding="utf-8"
+    )
     for document in documents:
         require(document["kind"] != "Secret", "Do not commit plain Kubernetes secrets")
     json.loads(find("ConfigMap", "notes-dashboard")["data"]["notes.json"])

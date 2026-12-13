@@ -10,3 +10,48 @@ spec:
     - port: http
       path: /metrics
       interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: notes-alerts
+spec:
+  groups:
+    - name: notes-lab
+      rules:
+        - alert: Watchdog
+          expr: vector(1)
+          labels:
+            severity: none
+          annotations:
+            summary: Alert pipeline heartbeat
+            runbook_url: docs/runbooks/monitoring.md
+        - alert: NotesMetricsAbsent
+          expr: absent(up{namespace="notes",service="notes"}) or max(up{namespace="notes",service="notes"}) == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: No healthy Notes scrape target
+            runbook_url: docs/runbooks/monitoring.md
+        - alert: LabNodeNotReady
+          expr: kube_node_status_condition{condition="Ready",status="true",node=~"worker1|worker2"} == 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: Lab worker is unavailable
+            runbook_url: docs/runbooks/worker-failure.md
+        - alert: NotesErrorBudgetBurn
+          expr: >-
+            (sum(rate(notes_http_requests_total{route=~"/api/notes.*",status=~"5.."}[1h]))
+            / clamp_min(sum(rate(notes_http_requests_total{route=~"/api/notes.*"}[1h])), 0.001) > 14.4 * 0.005)
+            and
+            (sum(rate(notes_http_requests_total{route=~"/api/notes.*",status=~"5.."}[5m]))
+            / clamp_min(sum(rate(notes_http_requests_total{route=~"/api/notes.*"}[5m])), 0.001) > 14.4 * 0.005)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Notes API consumes the 99.5 percent availability budget too fast
+            runbook_url: docs/runbooks/notes-errors.md

@@ -31,20 +31,26 @@ jobs:
       DATABASE_URL: postgresql://notes:ci-only-password@localhost:5432/notes
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: app/requirements.txt
       - name: Install dependencies
-        run: pip install -r app/requirements.txt PyYAML==6.0.3 ruff==0.14.5
+        run: pip install -r app/requirements.txt -r requirements-dev.txt -r infra/ansible/requirements.txt
       - name: Lint and tests with real PostgreSQL
         run: |
           ruff check app tests scripts
           ruff format --check app tests scripts
           python -m unittest discover -s tests -v
-          bash -n scripts/bootstrap.sh scripts/deploy.sh
-          shellcheck scripts/bootstrap.sh scripts/deploy.sh
+          for script in scripts/*.sh; do bash -n "$script"; done
+          shellcheck scripts/*.sh
+          yamllint .
+          ANSIBLE_CONFIG=infra/ansible/ansible.cfg ansible-lint infra/ansible/site.yaml
+      - name: Scan full Git history for secrets
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.0 git /repo --log-opts=--all --redact --verbose
       - name: Validate Ansible
         run: |
           pip install ansible-core==2.19.3
@@ -77,6 +83,12 @@ jobs:
           helm template monitoring https://github.com/prometheus-community/helm-charts/releases/download/kube-prometheus-stack-79.8.2/kube-prometheus-stack-79.8.2.tgz -n monitoring -f platform/helm/monitoring.yaml "${helm_args[@]}" > artifacts/rendered/monitoring-chart.yaml
           helm template traefik https://traefik.github.io/charts/traefik/traefik-37.3.0.tgz -n ingress -f platform/helm/traefik.yaml "${helm_args[@]}" > artifacts/rendered/traefik-chart.yaml
           python scripts/verify.py --online
+      - name: Validate Prometheus expressions
+        run: >-
+          docker run --rm --entrypoint promtool
+          -v "$PWD/artifacts/rendered:/rules:ro"
+          quay.io/prometheus/prometheus:v3.7.3
+          check rules /rules/notes-rules.yaml
       - uses: actions/upload-artifact@v4
         if: always()
         with:

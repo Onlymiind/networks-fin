@@ -24,6 +24,7 @@ control_address=$(kubectl --request-timeout=15s get node control \
   -o 'jsonpath={.status.addresses[?(@.type=="InternalIP")].address}')
 [[ -n "$control_address" ]] || { echo 'The control node has no InternalIP' >&2; exit 1; }
 docker build --platform linux/amd64 -t notes:local -f app/Dockerfile .
+image_id=$(docker image inspect notes:local --format '{{.Id}}')
 docker save notes:local -o .local/notes-image.tar
 for node in control worker1 worker2; do
   instance="${INCUS_REMOTE:-local}:networks-$node"
@@ -55,8 +56,23 @@ kubectl apply --server-side -k platform/config
 kubectl -n cert-manager wait certificate/lab-root --for=condition=Ready --timeout=180s
 kubectl wait clusterissuer/lab-ca --for=condition=Ready --timeout=180s
 kubectl apply --server-side -k apps/notes
-kubectl -n notes rollout restart deployment/notes
-kubectl -n notes wait cluster.postgresql.cnpg.io/notes-db --for=condition=Ready --timeout=600s
+# Change the pod template only when the image changes; a repeat deployment must
+# not restart healthy application pods just because the local tag is reused.
+kubectl -n notes patch deployment notes --type=merge \
+  -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"lab/image-id\":\"$image_id\"}}}}}"
+log 'Waiting for PostgreSQL (up to 30 minutes for initial image pulls and replicas)'
+db_deadline=$((SECONDS + 1800))
+until db_wait_output=$(kubectl --request-timeout=70s -n notes wait \
+  cluster.postgresql.cnpg.io/notes-db --for=condition=Ready --timeout=60s 2>&1); do
+  kubectl --request-timeout=10s -n notes get cluster.postgresql.cnpg.io/notes-db || true
+  if (( SECONDS >= db_deadline )); then
+    printf '%s\n' "$db_wait_output" >&2
+    kubectl --request-timeout=10s -n notes get pods,pvc -o wide || true
+    kubectl --request-timeout=10s -n notes get events --sort-by=.lastTimestamp | tail -n 35 || true
+    exit 1
+  fi
+done
+printf '%s\n' "$db_wait_output"
 kubectl -n notes rollout status deployment/notes --timeout=600s
 kubectl -n notes wait certificate/notes-tls --for=condition=Ready --timeout=180s
 echo "Ready: https://notes.lab.test ($control_address)"

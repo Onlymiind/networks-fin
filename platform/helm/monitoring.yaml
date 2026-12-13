@@ -48,16 +48,16 @@ grafana:
   nodeSelector:
     lab/role: control
   tolerations:
-  - key: node-role.kubernetes.io/control-plane
-    operator: Exists
-    effect: NoSchedule
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
 prometheusOperator:
   nodeSelector:
     lab/role: control
   tolerations:
-  - key: node-role.kubernetes.io/control-plane
-    operator: Exists
-    effect: NoSchedule
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
 prometheus:
   prometheusSpec:
     retention: 2d
@@ -65,6 +65,7 @@ prometheus:
     evaluationInterval: 15s
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
     resources:
       requests:
         cpu: 200m
@@ -74,15 +75,37 @@ prometheus:
     nodeSelector:
       lab/role: control
     tolerations:
-    - key: node-role.kubernetes.io/control-plane
-      operator: Exists
-      effect: NoSchedule
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
 alertmanager:
-  enabled: false
+  enabled: true
+  config:
+    route:
+      receiver: lab
+      routes: []
+      group_by: [alertname, node]
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 4h
+    receivers:
+      - name: lab
+  alertmanagerSpec:
+    resources:
+      requests:
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+    nodeSelector:
+      lab/role: control
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
 kube-state-metrics:
   nodeSelector:
     lab/role: control
   tolerations:
-  - key: node-role.kubernetes.io/control-plane
-    operator: Exists
-    effect: NoSchedule
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule

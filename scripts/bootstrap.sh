@@ -54,16 +54,18 @@ ANSIBLE_CONFIG=infra/ansible/ansible.cfg ansible-playbook \
 export KUBECONFIG="$PWD/.local/kubeconfig"
 log 'Waiting up to 300s for control, worker1 and worker2 to become Ready'
 ready_deadline=$((SECONDS + 300))
-until kubectl --request-timeout=20s wait node/control node/worker1 node/worker2 --for=condition=Ready --timeout=15s; do
+until node_wait_output=$(kubectl --request-timeout=20s wait node/control node/worker1 node/worker2 --for=condition=Ready --timeout=15s 2>&1); do
   log 'Still waiting for node networking; current nodes and system pods:'
   kubectl --request-timeout=10s get nodes -o wide || true
   kubectl --request-timeout=10s -n kube-system get pods -o wide || true
   if (( SECONDS >= ready_deadline )); then
+    printf '%s\n' "$node_wait_output" >&2
     kubectl --request-timeout=10s describe nodes || true
     kubectl --request-timeout=10s -n kube-system get events --sort-by=.lastTimestamp | tail -n 40 || true
     fail 1 "${BASH_SOURCE[0]}" "$LINENO" 'Node readiness timed out; see node conditions and system pod events above'
   fi
 done
+printf '%s\n' "$node_wait_output"
 log 'Building and deploying the local service'
 # Keep the error trap active in the deployment script too.
 source scripts/deploy.sh
