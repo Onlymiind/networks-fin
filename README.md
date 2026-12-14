@@ -76,9 +76,9 @@ kubectl --kubeconfig .local/kubeconfig -n cert-manager get secret lab-root-ca \
 
 ### Запись демонстрации
 
-[Видео-демонстрация](https://github.com/Onlymiind/networks-fin/blob/076bf5782614b533d1f595e416deb71b45068cfe/demonstration.mp4)
+https://github.com/user-attachments/assets/f05fef1d-313c-42c3-b07e-b0c91bc6aa09
 
-[Открыть видео (MP4)](./demonstration.mp4)
+[Оригинальная запись без ускорения и сжатия](./original_demonstration.mp4)
 
 ## Обновление и сопровождение
 
